@@ -3,4 +3,5 @@ module.exports = {
   nasheedV2: require("./nasheedV2.ctrls.js"),
   slideshow: require("./slideshow.ctrls.js"),
   user: require("./user.ctrls.js"),
+  performance: require("./performance.ctrls.js"),
 };
