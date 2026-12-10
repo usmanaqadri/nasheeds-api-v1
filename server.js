@@ -38,6 +38,7 @@ app.use("/api/v1/live-session", routes.liveSession);
 app.use("/api/v1/nasheedV2", routes.nasheedV2);
 app.use("/api/v1/slideshow", routes.slideshow);
 app.use("/api/v1/user", routes.user);
+app.use("/api/v1/performance", routes.performance);
 
 if (require.main === module) {
   server.listen(PORT, () => {

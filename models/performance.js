@@ -1,0 +1,122 @@
+const mongoose = require("mongoose");
+
+const cueSchema = new mongoose.Schema(
+    {
+        startMs: {
+            type: Number,
+            required: true,
+            min: 0,
+            validate: Number.isInteger,
+        },
+
+        lineIds: {
+            type: [mongoose.Schema.Types.ObjectId],
+            default: [],
+        },
+    },
+    { _id: false }
+);
+
+const performanceSchema = new mongoose.Schema(
+    {
+        nasheedId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "NasheedV2",
+            required: true,
+        },
+
+        title: {
+            type: String,
+            required: true,
+            trim: true,
+        },
+
+        performer: {
+            type: String,
+            trim: true,
+            default: "",
+        },
+
+        description: {
+            type: String,
+            default: "",
+        },
+
+        source: {
+            provider: {
+                type: String,
+                enum: ["s3"],
+                default: "s3",
+                required: true,
+            },
+
+            key: {
+                type: String,
+                required: true,
+                trim: true,
+            },
+
+            originalUrl: {
+                type: String,
+                default: "",
+            },
+        },
+
+        durationMs: {
+            type: Number,
+            min: 1,
+            validate: Number.isInteger,
+        },
+
+        cues: {
+            type: [cueSchema],
+            default: [],
+            validate: {
+                validator: (cues) =>
+                    cues.every(
+                        (cue, index) =>
+                            index === 0 ||
+                            cue.startMs > cues[index - 1].startMs
+                    ),
+                message: "Cue timestamps must be strictly increasing",
+            },
+        },
+
+        creatorId: {
+            type: String,
+            required: true,
+        },
+
+        isPublic: {
+            type: Boolean,
+            default: false,
+        },
+    },
+    { timestamps: true }
+);
+
+performanceSchema.index({
+    nasheedId: 1,
+    isPublic: 1,
+});
+
+performanceSchema.pre("validate", function (next) {
+    if (
+        this.durationMs != null &&
+        this.cues.some((cue) => cue.startMs >= this.durationMs)
+    ) {
+        this.invalidate(
+            "cues",
+            "Cue timestamps must be within the recording duration"
+        );
+    }
+
+    next();
+});
+
+const Performance = mongoose.model(
+    "Performance",
+    performanceSchema
+);
+
+module.exports = Performance;
