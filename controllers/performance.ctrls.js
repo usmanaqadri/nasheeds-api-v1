@@ -1,6 +1,16 @@
 const mongoose = require("mongoose");
 const db = require("../models");
 
+const {
+    getPerformancePrefix,
+    generatePerformanceKey,
+    generateUploadUrl,
+    verifyUpload,
+} = require("../services/performanceStorage");
+
+const MAX_AUDIO_SIZE = 100 * 1024 * 1024; // 100 MB
+const UPLOAD_EXPIRATION_MS = 15 * 60 * 1000;
+
 const isValidId = (id) =>
     mongoose.Types.ObjectId.isValid(id);
 
@@ -56,7 +66,10 @@ const validatePerformance = async (performance) => {
 
 const index = async (req, res) => {
     try {
-        const filter = { isPublic: true };
+        const filter = {
+            isPublic: true,
+            uploadStatus: { $ne: "pending" },
+        };
 
         if (req.query.nasheedId) {
             if (!isValidId(req.query.nasheedId)) {
@@ -86,6 +99,7 @@ const mine = async (req, res) => {
     try {
         const filter = {
             creatorId: req.user.id,
+            uploadStatus: { $ne: "pending" },
         };
 
         if (req.query.nasheedId) {
@@ -116,6 +130,7 @@ const show = async (req, res) => {
         const foundPerformance = await db.Performance.findOne({
             _id: req.params.id,
             isPublic: true,
+            uploadStatus: { $ne: "pending" },
         });
 
         if (!foundPerformance) {
@@ -132,31 +147,48 @@ const show = async (req, res) => {
     }
 };
 
-const create = async (req, res) => {
+const initiateUpload = async (req, res) => {
     try {
         const {
             nasheedId,
             title,
             performer,
             description,
-            source,
-            durationMs,
-            cues,
+            originalUrl,
+            fileSize,
         } = req.body;
 
-        const performance = new db.Performance({
-            nasheedId,
-            title,
-            performer,
-            description,
-            source,
-            durationMs,
-            cues,
-            creatorId: req.user.id,
-            isPublic: false,
-        });
+        if (!isValidId(nasheedId)) {
+            return res.status(400).json({
+                message: "Invalid nasheed ID",
+            });
+        }
 
-        const nasheed = await validatePerformance(performance);
+        if (typeof title !== "string" || !title.trim()) {
+            return res.status(400).json({
+                message: "Performance title is required",
+            });
+        }
+
+        if (
+            !Number.isInteger(fileSize) ||
+            fileSize <= 0 ||
+            fileSize > MAX_AUDIO_SIZE
+        ) {
+            return res.status(400).json({
+                message: "Audio file must be between 1 byte and 100 MB",
+            });
+        }
+
+        const nasheed = await db.NasheedV2.findById(
+            nasheedId
+        );
+
+        if (!nasheed) {
+            return res.status(404).json({
+                message: "Nasheed not found",
+            });
+        }
 
         if (
             !nasheed.isPublic &&
@@ -167,15 +199,165 @@ const create = async (req, res) => {
             });
         }
 
-        const createdPerformance = await performance.save();
+        const prefix = getPerformancePrefix(nasheed.slug);
 
-        return res.status(201).json(createdPerformance);
+        let performance;
+
+        // Retry if another upload reserves the same key.
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const reservedKeys = await db.Performance.distinct(
+                "source.key",
+                {
+                    "source.key": {
+                        $regex: `^${prefix}`,
+                    },
+                }
+            );
+
+            const key = await generatePerformanceKey(
+                nasheed.slug,
+                reservedKeys
+            );
+
+            try {
+                performance = await db.Performance.create({
+                    nasheedId,
+                    title,
+                    performer,
+                    description,
+                    source: {
+                        provider: "s3",
+                        key,
+                        originalUrl: originalUrl || "",
+                    },
+                    cues: [],
+                    creatorId: req.user.id,
+                    isPublic: false,
+                    uploadStatus: "pending",
+                    uploadExpiresAt: new Date(
+                        Date.now() + UPLOAD_EXPIRATION_MS
+                    ),
+                });
+
+                break;
+            } catch (error) {
+                if (error.code !== 11000) {
+                    throw error;
+                }
+            }
+        }
+
+        if (!performance) {
+            return res.status(409).json({
+                message: "Unable to reserve an audio filename. Please retry.",
+            });
+        }
+
+        const uploadUrl = await generateUploadUrl(
+            performance.source.key,
+            fileSize
+        );
+
+        return res.status(201).json({
+            performance,
+            uploadUrl,
+            uploadHeaders: {
+                "Content-Type": "audio/mpeg",
+                "If-None-Match": "*",
+            },
+        });
     } catch (error) {
-        return res.status(400).json({
-            message: error.message,
+        console.error("Performance upload initiation:", error);
+
+        return res.status(500).json({
+            message: "Unable to initiate performance upload",
         });
     }
 };
+
+
+const completeUpload = async (req, res) => {
+    try {
+        if (!isValidId(req.params.id)) {
+            return res.status(400).json({
+                message: "Invalid performance ID",
+            });
+        }
+
+        const performance = await db.Performance.findById(
+            req.params.id
+        );
+
+        if (!performance) {
+            return res.status(404).json({
+                message: "Performance not found",
+            });
+        }
+
+        if (
+            String(performance.creatorId) !== String(req.user.id)
+        ) {
+            return res.status(403).json({
+                message: "Only the creator can complete this upload",
+            });
+        }
+
+        // Allow safe retries of the completion request.
+        if (performance.uploadStatus === "ready") {
+            return res.status(200).json(performance);
+        }
+
+        let uploadedObject;
+
+        try {
+            uploadedObject = await verifyUpload(
+                performance.source.key
+            );
+        } catch (error) {
+            if (
+                error.name === "NotFound" ||
+                error.$metadata?.httpStatusCode === 404
+            ) {
+                return res.status(409).json({
+                    message: "Audio upload has not completed",
+                });
+            }
+
+            throw error;
+        }
+
+        if (uploadedObject.contentType !== "audio/mpeg") {
+            return res.status(400).json({
+                message: "Invalid audio content type",
+            });
+        }
+
+        if (
+            !uploadedObject.contentLength ||
+            uploadedObject.contentLength > MAX_AUDIO_SIZE
+        ) {
+            return res.status(400).json({
+                message: "Invalid audio file size",
+            });
+        }
+
+        performance.uploadStatus = "ready";
+        performance.uploadExpiresAt = undefined;
+
+        await validatePerformance(performance);
+
+        const completedPerformance = await performance.save();
+
+        return res.status(200).json(completedPerformance);
+    } catch (error) {
+        console.error("Performance upload completion:", error);
+
+        return res.status(500).json({
+            message: "Unable to complete performance upload",
+        });
+    }
+};
+
 
 const update = async (req, res) => {
     try {
@@ -197,11 +379,16 @@ const update = async (req, res) => {
             });
         }
 
+        if (performance.uploadStatus === "pending") {
+            return res.status(409).json({
+                message: "Complete the audio upload before editing",
+            });
+        }
+
         const editableFields = [
             "title",
             "performer",
             "description",
-            "source",
             "durationMs",
             "cues",
             "isPublic",
@@ -213,6 +400,13 @@ const update = async (req, res) => {
             ) {
                 performance[field] = req.body[field];
             }
+        }
+
+        if (
+            typeof req.body.source?.originalUrl === "string"
+        ) {
+            performance.source.originalUrl =
+                req.body.source.originalUrl;
         }
 
         await validatePerformance(performance);
@@ -263,7 +457,8 @@ module.exports = {
     index,
     mine,
     show,
-    create,
     update,
     destroy,
+    initiateUpload,
+    completeUpload,
 };
