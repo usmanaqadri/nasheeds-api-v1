@@ -60,6 +60,22 @@ const validatePerformance = async (performance) => {
             "Cannot publish a performance for a private nasheed"
         );
     }
+    if (performance.isPublic) {
+        if (
+            !Number.isInteger(performance.durationMs) ||
+            performance.durationMs <= 0
+        ) {
+            throw new Error(
+                "A valid audio duration is required before publishing"
+            );
+        }
+
+        if (!performance.cues?.length) {
+            throw new Error(
+                "At least one timestamp cue is required before publishing"
+            );
+        }
+    }
 
     return nasheed;
 };
