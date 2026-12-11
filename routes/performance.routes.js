@@ -2,18 +2,25 @@ const express = require("express");
 const router = express.Router();
 
 const ctrl = require("../controllers/performance.ctrls");
-
-// Replace with your existing authentication middleware.
 const { protect } = require("../utils/middleware");
-
 
 router.get("/", ctrl.index);
 
 router.get("/mine", protect, ctrl.mine);
 
-router.get("/:id", ctrl.show);
+router.post(
+    "/upload/initiate",
+    protect,
+    ctrl.initiateUpload
+);
 
-router.post("/create", protect, ctrl.create);
+router.post(
+    "/:id/upload/complete",
+    protect,
+    ctrl.completeUpload
+);
+
+router.get("/:id", ctrl.show);
 
 router.put("/:id", protect, ctrl.update);
 

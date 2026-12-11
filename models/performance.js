@@ -62,6 +62,16 @@ const performanceSchema = new mongoose.Schema(
             },
         },
 
+        uploadStatus: {
+            type: String,
+            enum: ["pending", "ready"],
+            default: "ready",
+        },
+
+        uploadExpiresAt: {
+            type: Date,
+        },
+
         durationMs: {
             type: Number,
             min: 1,
@@ -100,6 +110,11 @@ performanceSchema.index({
     isPublic: 1,
 });
 
+performanceSchema.index(
+    { "source.key": 1 },
+    { unique: true }
+);
+
 performanceSchema.pre("validate", function (next) {
     if (
         this.durationMs != null &&
@@ -108,6 +123,16 @@ performanceSchema.pre("validate", function (next) {
         this.invalidate(
             "cues",
             "Cue timestamps must be within the recording duration"
+        );
+    }
+
+    if (
+        this.isPublic &&
+        this.uploadStatus !== "ready"
+    ) {
+        this.invalidate(
+            "isPublic",
+            "Cannot publish a performance before its audio upload is complete"
         );
     }
 
