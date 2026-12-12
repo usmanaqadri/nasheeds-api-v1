@@ -21,64 +21,95 @@ const index = (req, res) => {
   });
 };
 
+const sessionError = (status, message) => Object.assign(new Error(message), { status });
+
+const getPresentationFields = async (presentation, userId) => {
+  if (presentation === null) return { nasheedId: null, slideshowId: null };
+
+  const { type, id } = presentation || {};
+  if (!["nasheed", "slideshow"].includes(type) || typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id)) {
+    throw sessionError(400, "Choose a valid nasheed or slideshow.");
+  }
+
+  const source = await (type === "nasheed" ? db.Nasheed : db.Slideshow).findById(id);
+  if (!source) throw sessionError(404, "Presentation not found.");
+
+  if (type === "nasheed") {
+    if (!source.isPublic) throw sessionError(403, "Only public nasheeds can be presented live.");
+    return { nasheedId: id, slideshowId: null };
+  }
+
+  if (String(source.creatorId) !== String(userId)) {
+    throw sessionError(403, "You can only present your own slideshows.");
+  }
+  return { slideshowId: id, nasheedId: null };
+};
+
+const validateSlideIndex = (index) => {
+  if (!Number.isSafeInteger(index) || index < 0) {
+    throw sessionError(400, "Invalid slide index.");
+  }
+  return index;
+};
+
 const create = async (req, res) => {
   try {
-    const slideshow = await db.Slideshow.findById(req.body.slideshowId);
+    const presentation = req.body.presentation ??
+      (req.body.slideshowId ? { type: "slideshow", id: req.body.slideshowId } : null);
+    const fields = await getPresentationFields(presentation, req.user.id);
+    const currentSlideIndex = presentation ? validateSlideIndex(req.body.currentSlideIndex ?? 0) : 0;
 
-    if (!slideshow) {
-      return res.status(404).json({ message: "slideshow not found" });
-    }
-
-    if (slideshow.creatorId !== req.user.id) {
-      return res.status(403).json({
-        message: "You can only start a live session for your own slideshow",
-      });
-    }
-
-    const createdLiveSession = await db.LiveSession.create({
-      slideshowId: req.body.slideshowId,
+    const session = await db.LiveSession.create({
+      ...fields,
       leaderUserId: req.user.id,
-      currentSlideIndex: 0,
-      isActive: true,
+      currentSlideIndex,
     });
-
-    return res.status(200).json(createdLiveSession);
-  } catch (err) {
-    return res.status(404).json({ message: err.message, code: err.code });
+    return res.status(200).json(session);
+  } catch (error) {
+    return res.status(error.status || 500).json({ message: error.message });
   }
 };
 
 const update = async (req, res) => {
   try {
-    const existingLiveSession = await db.LiveSession.findById(req.params.id);
-
-    if (!existingLiveSession) {
-      return res.status(404).json({ error: "live session not found" });
+    const session = await db.LiveSession.findById(req.params.id);
+    if (!session?.isActive) throw sessionError(404, "Live session not found or inactive.");
+    if (session.leaderUserId !== req.user.id) {
+      throw sessionError(403, "Only the session leader can update this live session.");
     }
 
-    if (existingLiveSession.leaderUserId !== req.user.id) {
-      return res.status(403).json({
-        message: "Only the session leader can update this live session",
-      });
-    }
+    const switching = Object.prototype.hasOwnProperty.call(req.body, "presentation");
+    const fields = switching
+      ? { ...await getPresentationFields(req.body.presentation, req.user.id), currentSlideIndex: 0 }
+      : { currentSlideIndex: validateSlideIndex(req.body.currentSlideIndex) };
+    const version = switching
+      ? session.presentationVersion
+      : validateSlideIndex(req.body.presentationVersion);
 
-    const updatedLiveSession = await db.LiveSession.findByIdAndUpdate(
-      req.params.id,
+    const updated = await db.LiveSession.findOneAndUpdate(
       {
-        $set: {
-          ...req.body,
-          leaderUserId: existingLiveSession.leaderUserId,
-          slideshowId: existingLiveSession.slideshowId,
-        },
+        _id: session._id,
+        isActive: true,
+        ...(version === 0
+          ? { $or: [{ presentationVersion: 0 }, { presentationVersion: { $exists: false } }] }
+          : { presentationVersion: version }),
+        ...(switching ? {} : { $and: [{ $or: [
+          { nasheedId: { $type: "string" } },
+          { slideshowId: { $type: "string" } },
+        ] }] }),
+      },
+      {
+        $set: fields,
+        $inc: { stateVersion: 1, ...(switching ? { presentationVersion: 1 } : {}) },
       },
       { new: true, runValidators: true },
     );
 
-    emitSessionUpdate(req, "session-updated", updatedLiveSession);
-
-    return res.status(200).json(updatedLiveSession);
-  } catch (err) {
-    return res.status(400).json({ message: err.message, code: err.code });
+    if (!updated) throw sessionError(409, "The active presentation changed. Try again.");
+    emitSessionUpdate(req, "session-updated", updated);
+    return res.status(200).json(updated);
+  } catch (error) {
+    return res.status(error.status || 500).json({ message: error.message });
   }
 };
 
