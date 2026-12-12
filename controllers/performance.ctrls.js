@@ -31,15 +31,63 @@ const validatePerformance = async (performance) => {
         )
     );
 
+
     for (const cue of performance.cues || []) {
-        for (const lineId of cue.lineIds || []) {
-            if (!validLineIds.has(String(lineId))) {
+        const cueLineIds = new Set(
+            (cue.lineIds || []).map(String)
+        );
+
+        // Validate references to the original nasheed.
+        for (const lineId of cueLineIds) {
+            if (!validLineIds.has(lineId)) {
                 throw new Error(
                     `Line ${lineId} does not belong to this nasheed`
                 );
             }
         }
+
+        // Validate performance-specific lyric overrides.
+        const overriddenLineIds = new Set();
+
+        for (const override of cue.lineOverrides || []) {
+            const lineId = String(override.lineId);
+
+            if (!cueLineIds.has(lineId)) {
+                throw new Error(
+                    `Override for line ${lineId} at ${cue.startMs}ms ` +
+                    `must reference a line included in the cue`
+                );
+            }
+
+            if (overriddenLineIds.has(lineId)) {
+                throw new Error(
+                    `Duplicate override for line ${lineId} ` +
+                    `at ${cue.startMs}ms`
+                );
+            }
+
+            const fields = ["arab", "rom", "eng"];
+
+            const providedFields = fields.filter(
+                (field) => override[field] !== undefined
+            );
+
+            if (
+                providedFields.length === 0 ||
+                providedFields.some(
+                    (field) => typeof override[field] !== "string"
+                )
+            ) {
+                throw new Error(
+                    `Override for line ${lineId} must contain ` +
+                    `at least one valid lyric field`
+                );
+            }
+
+            overriddenLineIds.add(lineId);
+        }
     }
+
 
     const key = performance.source?.key;
 
@@ -400,6 +448,47 @@ const update = async (req, res) => {
                 message: "Complete the audio upload before editing",
             });
         }
+
+
+        if (Object.prototype.hasOwnProperty.call(req.body, "cues")) {
+            if (!Array.isArray(req.body.cues)) {
+                throw new Error("Cues must be an array");
+            }
+
+            for (const cue of req.body.cues) {
+                if (!cue || typeof cue !== "object" || Array.isArray(cue)) {
+                    throw new Error("Invalid cue");
+                }
+
+                if (cue.lineOverrides === undefined) continue;
+
+                if (!Array.isArray(cue.lineOverrides)) {
+                    throw new Error("Line overrides must be an array");
+                }
+
+                for (const override of cue.lineOverrides) {
+                    if (
+                        !override ||
+                        typeof override !== "object" ||
+                        Array.isArray(override)
+                    ) {
+                        throw new Error("Invalid lyric override");
+                    }
+
+                    for (const field of ["arab", "rom", "eng"]) {
+                        if (
+                            override[field] !== undefined &&
+                            typeof override[field] !== "string"
+                        ) {
+                            throw new Error(
+                                `Override field ${field} must be a string`
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
 
         const editableFields = [
             "title",

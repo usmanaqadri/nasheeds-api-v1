@@ -1,5 +1,26 @@
 const mongoose = require("mongoose");
 
+const lineOverrideSchema = new mongoose.Schema(
+    {
+        lineId: {
+            type: mongoose.Schema.Types.ObjectId,
+            required: true,
+        },
+        arab: {
+            type: String,
+        },
+        rom: {
+            type: String,
+        },
+        eng: {
+            type: String,
+        },
+    },
+    {
+        _id: false,
+    }
+);
+
 const cueSchema = new mongoose.Schema(
     {
         startMs: {
@@ -12,6 +33,11 @@ const cueSchema = new mongoose.Schema(
         lineIds: {
             type: [mongoose.Schema.Types.ObjectId],
             default: [],
+        },
+
+        lineOverrides: {
+            type: [lineOverrideSchema],
+            default: undefined,
         },
     },
     { _id: false }
