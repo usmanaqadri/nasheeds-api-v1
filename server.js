@@ -3,7 +3,7 @@ const http = require("http");
 const app = express();
 const cors = require("cors");
 require("dotenv").config();
-const { NasheedV2 } = require("./models");
+const { Nasheed } = require("./models");
 const { createSharePreviewHandler } = require("./utils/sharePreview");
 const { initializeSocket } = require("./services/socket");
 
@@ -33,9 +33,9 @@ const io = initializeSocket(server);
 
 app.set("io", io);
 
-app.get("/api/v1/share-preview", createSharePreviewHandler(NasheedV2));
+app.get("/api/v1/share-preview", createSharePreviewHandler(Nasheed));
 app.use("/api/v1/live-session", routes.liveSession);
-app.use("/api/v1/nasheedV2", routes.nasheedV2);
+app.use("/api/v1/nasheed", routes.nasheed);
 app.use("/api/v1/slideshow", routes.slideshow);
 app.use("/api/v1/user", routes.user);
 app.use("/api/v1/performance", routes.performance);

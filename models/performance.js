@@ -21,7 +21,7 @@ const performanceSchema = new mongoose.Schema(
     {
         nasheedId: {
             type: mongoose.Schema.Types.ObjectId,
-            ref: "NasheedV2",
+            ref: "Nasheed",
             required: true,
         },
 

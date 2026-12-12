@@ -15,7 +15,7 @@ function renderSharePreview(html, nasheed) {
   );
 }
 
-function createSharePreviewHandler(NasheedV2, indexFile = process.env.FRONTEND_INDEX_FILE || defaultIndex) {
+function createSharePreviewHandler(Nasheed, indexFile = process.env.FRONTEND_INDEX_FILE || defaultIndex) {
   return async (req, res, next) => {
     let html;
     try {
@@ -31,7 +31,7 @@ function createSharePreviewHandler(NasheedV2, indexFile = process.env.FRONTEND_I
         if (/^[\da-f]{24}$/i.test(key)) identifiers.push({ _id: key });
 
         for (const identifier of identifiers) {
-          const nasheed = await NasheedV2.findOne({ ...identifier, isPublic: true })
+          const nasheed = await Nasheed.findOne({ ...identifier, isPublic: true })
             .select("engTitle isPublic")
             .maxTimeMS(1500)
             .lean()

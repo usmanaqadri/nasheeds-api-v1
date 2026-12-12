@@ -10,14 +10,14 @@ const { protect } = require("../utils/middleware");
 //   generateTranslation,
 // } = require("../services/aiFunctions");
 
-router.get("/", ctrls.nasheedV2.index);
-router.get("/seed", ctrls.nasheedV2.seed);
-router.post("/create", protect, ctrls.nasheedV2.create);
-router.post("/echoMessage", ctrls.nasheedV2.echo);
-router.get("/id/:id", ctrls.nasheedV2.showById);
-router.get("/:slug", ctrls.nasheedV2.show);
-router.put("/:id", protect, ctrls.nasheedV2.update);
-router.delete("/:id", protect, ctrls.nasheedV2.destroy);
+router.get("/", ctrls.nasheed.index);
+router.get("/seed", ctrls.nasheed.seed);
+router.post("/create", protect, ctrls.nasheed.create);
+router.post("/echoMessage", ctrls.nasheed.echo);
+router.get("/id/:id", ctrls.nasheed.showById);
+router.get("/:slug", ctrls.nasheed.show);
+router.put("/:id", protect, ctrls.nasheed.update);
+router.delete("/:id", protect, ctrls.nasheed.destroy);
 
 router.post("/generate-pdf", generatePDF);
 // router.post("/generate-transliteration", generateTransliteration);

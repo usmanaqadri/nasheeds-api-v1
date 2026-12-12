@@ -2,7 +2,7 @@ require("dotenv").config();
 
 const mongoose = require("mongoose");
 
-const NasheedV2 = require("../models/nasheed_v2");
+const Nasheed = require("../models/nasheed");
 const Collection = require("../models/collection");
 
 async function main() {
@@ -20,7 +20,7 @@ async function main() {
     console.log("Connected to MongoDB");
 
     // Find the nasheed
-    const nasheed = await NasheedV2.findOne({
+    const nasheed = await Nasheed.findOne({
       slug: nasheedSlug,
     });
 
@@ -38,7 +38,7 @@ async function main() {
     }
 
     // Add the collection without creating duplicates
-    const result = await NasheedV2.updateOne(
+    const result = await Nasheed.updateOne(
       { _id: nasheed._id },
       {
         $addToSet: {

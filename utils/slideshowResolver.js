@@ -62,7 +62,7 @@ function resolveBlock(block, nasheed, itemNumber) {
   });
 }
 
-async function resolveSlideshow(slideshow, NasheedV2) {
+async function resolveSlideshow(slideshow, Nasheed) {
   if (!Array.isArray(slideshow.slides) || !slideshow.slides.length) {
     throw new ResolutionError("Slideshow has no saved slides");
   }
@@ -76,7 +76,7 @@ async function resolveSlideshow(slideshow, NasheedV2) {
   if (ids.some((id) => !id))
     throw new ResolutionError("A slideshow item has no nasheedId");
   const nasheeds = ids.length
-    ? await NasheedV2.find({ _id: { $in: ids } }).lean()
+    ? await Nasheed.find({ _id: { $in: ids } }).lean()
     : [];
   const byId = new Map(nasheeds.map((n) => [key(n._id), n]));
   const slides = slideshow.slides.map((slide, index) => {
