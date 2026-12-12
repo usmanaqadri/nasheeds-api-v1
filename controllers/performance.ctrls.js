@@ -15,7 +15,7 @@ const isValidId = (id) =>
     mongoose.Types.ObjectId.isValid(id);
 
 const validatePerformance = async (performance) => {
-    const nasheed = await db.NasheedV2.findById(
+    const nasheed = await db.Nasheed.findById(
         performance.nasheedId
     );
 
@@ -196,7 +196,7 @@ const initiateUpload = async (req, res) => {
             });
         }
 
-        const nasheed = await db.NasheedV2.findById(
+        const nasheed = await db.Nasheed.findById(
             nasheedId
         );
 

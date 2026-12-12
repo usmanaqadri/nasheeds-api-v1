@@ -14,7 +14,7 @@ const validateSlides = async (slides) => {
     ),
   ];
   const nasheeds = ids.length
-    ? await db.NasheedV2.find({ _id: { $in: ids } }).lean()
+    ? await db.Nasheed.find({ _id: { $in: ids } }).lean()
     : [];
   const map = new Map(nasheeds.map((n) => [idOf(n._id), n]));
   for (const slide of slides) {

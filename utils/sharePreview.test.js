@@ -22,7 +22,7 @@ test("looks up public records by slug and falls back to ID for existing ID links
 
   const key = "686c5a482f8080cb76a15eef";
   const filters = [];
-  const NasheedV2 = {
+  const Nasheed = {
     findOne(filter) {
       filters.push(filter);
       return {
@@ -35,7 +35,7 @@ test("looks up public records by slug and falls back to ID for existing ID links
       };
     },
   };
-  const handler = createSharePreviewHandler(NasheedV2, indexFile);
+  const handler = createSharePreviewHandler(Nasheed, indexFile);
   let body;
   const response = {
     set() { return this; },

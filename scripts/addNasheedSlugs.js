@@ -1,7 +1,7 @@
 require("dotenv").config();
 
 const mongoose = require("mongoose");
-const NasheedV2 = require("../models/nasheed_v2");
+const Nasheed = require("../models/nasheed");
 const slugify = require("../utils/slugify");
 
 async function main() {
@@ -9,7 +9,7 @@ async function main() {
     await mongoose.connect(process.env.MONGODB_URI);
     console.log("Connected to MongoDB");
 
-    const nasheeds = await NasheedV2.find();
+    const nasheeds = await Nasheed.find();
 
     const usedSlugs = new Set(nasheeds.map((n) => n.slug).filter(Boolean));
 

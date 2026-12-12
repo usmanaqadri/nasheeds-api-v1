@@ -30,7 +30,7 @@ async function generatePDF(req, res) {
         return res.status(404).json({ message: "Slideshow not found" });
       // IMPORTANT: Apply your existing slideshow read-access policy here before exporting.
       // This must cover private slideshows; do not rely on the ID being secret.
-      const resolved = await resolveSlideshow(slideshow, db.NasheedV2);
+      const resolved = await resolveSlideshow(slideshow, db.Nasheed);
       title = resolved.title;
       // Prefer authenticated identity; allow the caller to supply an optional
       // display label when auth middleware does not populate req.user.
@@ -43,7 +43,7 @@ async function generatePDF(req, res) {
         "Unknown";
       tocParts = makeSlideshowParts(resolved, arranger);
     } else {
-      const nasheed = await db.NasheedV2.findById(id).lean();
+      const nasheed = await db.Nasheed.findById(id).lean();
       if (!nasheed)
         return res.status(404).json({ message: "Nasheed not found" });
       // Apply your existing nasheed read-access policy here if nasheeds are restricted.

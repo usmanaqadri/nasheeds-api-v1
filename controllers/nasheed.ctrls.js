@@ -2,7 +2,7 @@ const db = require("../models");
 
 const index = (req, res) => {
   const userId = req.query.userId;
-  db.NasheedV2.find(
+  db.Nasheed.find(
     {
       $or: [{ isPublic: true }, { creatorId: userId }],
     },
@@ -18,7 +18,7 @@ const index = (req, res) => {
 };
 
 const seed = (req, res) => {
-  db.NasheedV2.create(
+  db.Nasheed.create(
     {
       arabTitle: "طَالَمَا أشْكُو غَرَامِي",
       engTitle: "Ṭālamā Ashkū Gharāmī",
@@ -76,7 +76,7 @@ const seed = (req, res) => {
 
 const create = (req, res) => {
   const nasheedToCreate = req.body;
-  db.NasheedV2.create(nasheedToCreate, (err, createdNasheed) => {
+  db.Nasheed.create(nasheedToCreate, (err, createdNasheed) => {
     if (err)
       return res.status(404).json({ message: err.message, code: err.code });
     return res.status(200).json(createdNasheed);
@@ -84,7 +84,7 @@ const create = (req, res) => {
 };
 
 const update = (req, res) => {
-  db.NasheedV2.findByIdAndUpdate(
+  db.Nasheed.findByIdAndUpdate(
     req.params.id,
     { $set: req.body },
     { new: true },
@@ -97,7 +97,7 @@ const update = (req, res) => {
 };
 
 const show = (req, res) => {
-  db.NasheedV2.findOne({ slug: req.params.slug }, (error, foundNasheed) => {
+  db.Nasheed.findOne({ slug: req.params.slug }, (error, foundNasheed) => {
     if (error) return res.status(400).json({ error });
 
     if (!foundNasheed) {
@@ -111,14 +111,14 @@ const show = (req, res) => {
 };
 
 const showById = (req, res) => {
-  db.NasheedV2.findById(req.params.id, (error, foundNasheed) => {
+  db.Nasheed.findById(req.params.id, (error, foundNasheed) => {
     if (error) return res.status(400).json({ error });
     return res.status(200).json({ foundNasheed });
   });
 };
 
 const destroy = (req, res) => {
-  db.NasheedV2.findByIdAndDelete(req.params.id, (err, deletedNasheed) => {
+  db.Nasheed.findByIdAndDelete(req.params.id, (err, deletedNasheed) => {
     if (!deletedNasheed)
       return res.status(400).json({ error: "nasheed not found" });
     if (err) return res.status(400).json({ err });
