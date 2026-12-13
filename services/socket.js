@@ -17,15 +17,13 @@ const initializeSocket = (server) => {
         const session = await db.LiveSession.findOne({ sessionId });
 
         if (!session?.isActive) {
-          return socket.emit("session-error", {
-            message: "Session not found or inactive",
-          });
+          return socket.emit("session-ended", { sessionId, isActive: false });
         }
 
         await socket.join(sessionId);
         // Read again after joining so a switch during the first lookup isn't lost.
         const current = await db.LiveSession.findById(session._id);
-        if (!current?.isActive) {
+        if (!current?.isActive || current.sessionId !== sessionId) {
           socket.leave(sessionId);
           return socket.emit("session-ended", { sessionId, isActive: false });
         }

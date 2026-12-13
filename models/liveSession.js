@@ -13,12 +13,19 @@ const liveSessionSchema = new mongoose.Schema(
     nasheedId: { type: String, default: null },
     presentationVersion: { type: Number, default: 0 },
     stateVersion: { type: Number, default: 0 },
+    hostSlot: { type: String },
     leaderUserId: { type: String, required: true },
     currentSlideIndex: { type: Number, required: true, default: 0, min: 0 },
     isActive: { type: Boolean, required: true, default: true },
     startedAt: { type: Date, required: true, default: Date.now },
   },
   { timestamps: true }
+);
+
+// Existing sessions have no slot. New active sessions reserve one slot per host.
+liveSessionSchema.index(
+  { hostSlot: 1 },
+  { unique: true, partialFilterExpression: { hostSlot: { $type: "string" }, isActive: true } },
 );
 
 const LiveSession = mongoose.model("LiveSession", liveSessionSchema);
