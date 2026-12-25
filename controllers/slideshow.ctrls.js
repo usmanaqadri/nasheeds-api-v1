@@ -2,8 +2,10 @@
 const db = require("../models");
 const LAYOUTS = new Set(["arab-rom-eng", "arab-eng", "arab-rom", "arab"]);
 const idOf = (value) => String(value ?? "");
+const isValidId = (id) =>
+  typeof id === "string" && /^[a-f\d]{24}$/i.test(id);
 
-const validateSlides = async (slides) => {
+const validateSlides = async (slides, userId) => {
   if (!Array.isArray(slides) || !slides.length)
     throw new Error("Add at least one slide");
   const ids = [
@@ -14,7 +16,13 @@ const validateSlides = async (slides) => {
     ),
   ];
   const nasheeds = ids.length
-    ? await db.Nasheed.find({ _id: { $in: ids } }).lean()
+    ? await db.Nasheed.find({
+      _id: { $in: ids },
+      $or: [
+        { isPublic: true },
+        { creatorId: idOf(userId) },
+      ],
+    }).lean()
     : [];
   const map = new Map(nasheeds.map((n) => [idOf(n._id), n]));
   for (const slide of slides) {
@@ -39,7 +47,10 @@ const validateSlides = async (slides) => {
     if (!LAYOUTS.has(slide.layout || "arab-rom-eng"))
       throw new Error("Invalid nasheed layout");
     const nasheed = map.get(idOf(slide.nasheedId));
-    if (!nasheed) throw new Error("A referenced nasheed was not found");
+    if (!nasheed)
+      throw new Error(
+        "A referenced nasheed was not found or is not accessible"
+      );
     if (!Array.isArray(slide.blocks) || !slide.blocks.length)
       throw new Error("Nasheed slide needs at least one block");
     const stanzas = new Map(
@@ -75,66 +86,133 @@ const validateSlides = async (slides) => {
 
 exports.index = async (req, res) => {
   try {
-    const creatorId = req.query.userId;
-    if (!creatorId)
-      return res.status(400).json({ message: "userId is required" });
-    const slideshows = await db.Slideshow.find({ creatorId })
+    const slideshows = await db.Slideshow.find({
+      creatorId: idOf(req.user._id),
+    })
       .sort({ updatedAt: -1 })
       .lean();
+
     return res.json({ slideshows });
-  } catch (e) {
-    return res.status(500).json({ message: e.message });
+  } catch (error) {
+    console.error("Failed to list slideshows:", error);
+
+    return res.status(500).json({
+      message: "Unable to retrieve slideshows.",
+    });
   }
 };
 exports.show = async (req, res) => {
   try {
-    const foundSlideshow = await db.Slideshow.findById(req.params.id).lean();
-    if (!foundSlideshow)
-      return res.status(404).json({ message: "Slideshow not found" });
+    if (!isValidId(req.params.id)) {
+      return res.status(404).json({
+        message: "Slideshow not found.",
+      });
+    }
+
+    const foundSlideshow = await db.Slideshow.findOne({
+      _id: req.params.id,
+      creatorId: idOf(req.user._id),
+    }).lean();
+
+    if (!foundSlideshow) {
+      return res.status(404).json({
+        message: "Slideshow not found.",
+      });
+    }
+
     return res.json({ foundSlideshow });
-  } catch (e) {
-    return res.status(500).json({ message: e.message });
+  } catch (error) {
+    console.error("Failed to retrieve slideshow:", error);
+
+    return res.status(500).json({
+      message: "Unable to retrieve slideshow.",
+    });
   }
 };
 exports.create = async (req, res) => {
   try {
-    await validateSlides(req.body.slides);
+    await validateSlides(
+      req.body.slides,
+      req.user._id,
+    );
+
     const slideshow = await db.Slideshow.create({
       title: req.body.title,
       slides: req.body.slides,
-      creatorId: idOf(req.user.id),
+      creatorId: idOf(req.user._id),
     });
+
     return res.status(201).json({ slideshow });
-  } catch (e) {
-    return res.status(400).json({ message: e.message });
+  } catch (error) {
+    return res.status(400).json({
+      message: error.message,
+    });
   }
 };
 exports.update = async (req, res) => {
   try {
-    const slideshow = await db.Slideshow.findById(req.params.id);
-    if (!slideshow)
-      return res.status(404).json({ message: "Slideshow not found" });
-    if (idOf(slideshow.creatorId) !== idOf(req.user.id))
-      return res.status(403).json({ message: "Forbidden" });
-    await validateSlides(req.body.slides);
+    if (!isValidId(req.params.id)) {
+      return res.status(404).json({
+        message: "Slideshow not found.",
+      });
+    }
+
+    const slideshow = await db.Slideshow.findOne({
+      _id: req.params.id,
+      creatorId: idOf(req.user._id),
+    });
+
+    if (!slideshow) {
+      return res.status(404).json({
+        message: "Slideshow not found.",
+      });
+    }
+
+    await validateSlides(
+      req.body.slides,
+      req.user._id,
+    );
+
     slideshow.title = req.body.title;
     slideshow.slides = req.body.slides;
+
     await slideshow.save();
+
     return res.json({ slideshow });
-  } catch (e) {
-    return res.status(400).json({ message: e.message });
+  } catch (error) {
+    return res.status(400).json({
+      message: error.message,
+    });
   }
 };
 exports.destroy = async (req, res) => {
   try {
-    const slideshow = await db.Slideshow.findById(req.params.id);
-    if (!slideshow)
-      return res.status(404).json({ message: "Slideshow not found" });
-    if (idOf(slideshow.creatorId) !== idOf(req.user.id))
-      return res.status(403).json({ message: "Forbidden" });
-    await slideshow.deleteOne();
-    return res.json({ message: "Slideshow deleted" });
-  } catch (e) {
-    return res.status(500).json({ message: e.message });
+    if (!isValidId(req.params.id)) {
+      return res.status(404).json({
+        message: "Slideshow not found.",
+      });
+    }
+
+    const deletedSlideshow =
+      await db.Slideshow.findOneAndDelete({
+        _id: req.params.id,
+        creatorId: idOf(req.user._id),
+      });
+
+    if (!deletedSlideshow) {
+      return res.status(404).json({
+        message: "Slideshow not found.",
+      });
+    }
+
+    return res.json({
+      message: "Slideshow deleted.",
+    });
+  } catch (error) {
+    console.error("Failed to delete slideshow:", error);
+
+    return res.status(500).json({
+      message: "Unable to delete slideshow.",
+    });
   }
 };

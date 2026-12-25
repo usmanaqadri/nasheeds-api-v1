@@ -73,8 +73,21 @@ const sequenceItemSchema = new Schema(
       enum: ["stanza", "refrain"],
       required: true,
     },
-    stanzaId: { type: Schema.Types.ObjectId },
-    refrainId: { type: Schema.Types.ObjectId },
+    stanzaId: {
+      type: Schema.Types.ObjectId,
+    },
+    refrainId: {
+      type: Schema.Types.ObjectId,
+    },
+    repeatCount: {
+      type: Number,
+      default: 1,
+      min: 1,
+      validate: {
+        validator: Number.isInteger,
+        message: "Repeat count must be a positive integer",
+      },
+    },
   },
   { _id: false },
 );
@@ -156,6 +169,37 @@ const nasheedSchema = new Schema(
       required: true,
     },
 
+    type: {
+      type: String,
+      enum: [
+        "nasheed",
+        "wird",
+        "ratib",
+        "hizb",
+        "dua",
+      ],
+      default: "nasheed",
+      required: true,
+    },
+
+    genres: {
+      type: [String],
+      enum: [
+        "hamd",
+        "naat",
+        "salam",
+        "salawat",
+        "manqabat",
+        "munajat",
+        "dhikr",
+        "tasawwuf",
+        "zuhdiyyat",
+        "mawlid",
+        "marsiya",
+      ],
+      default: [],
+    },
+
     stanzas: {
       type: [stanzaSchema],
       default: [],
@@ -182,6 +226,12 @@ const nasheedSchema = new Schema(
     },
 
     poet: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    author: {
       type: String,
       trim: true,
       default: "",
@@ -231,6 +281,9 @@ const nasheedSchema = new Schema(
     timestamps: true,
   },
 );
+
+nasheedSchema.index({ type: 1, isPublic: 1 });
+nasheedSchema.index({ genres: 1, isPublic: 1 });
 
 // Keep using the existing collection after renaming the model.
 const Nasheed = mongoose.model("Nasheed", nasheedSchema, "nasheeds_v2");

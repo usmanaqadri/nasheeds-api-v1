@@ -100,30 +100,41 @@ const slideSchema = new mongoose.Schema({
   },
   lines: { type: [customLineSchema], default: [] },
 });
-slideSchema.pre("validate", function (next) {
+slideSchema.pre("validate", function () {
   if (this.type === "nasheed" && !this.blocks.length)
-    this.invalidate("blocks", "A nasheed slide must have at least one block");
+    this.invalidate(
+      "blocks",
+      "A nasheed slide must have at least one block"
+    );
+
   if (this.type === "custom") {
     if (!this.lines.length)
-      this.invalidate("lines", "A custom slide must have at least one line");
+      this.invalidate(
+        "lines",
+        "A custom slide must have at least one line"
+      );
+
     this.lines.forEach((line, index) => {
       if (
         ![line.arab, line.rom, line.eng].some(
-          (value) => typeof value === "string" && value.trim(),
+          (value) => typeof value === "string" && value.trim()
         )
       )
         this.invalidate(
           `lines.${index}`,
-          "Each custom line needs text in at least one language",
+          "Each custom line needs text in at least one language"
         );
     });
   }
-  next();
 });
 const slideshowSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true },
-    creatorId: { type: String, required: true },
+    creatorId: {
+      type: String,
+      required: true,
+      immutable: true,
+    },
     slides: {
       type: [slideSchema],
       required: true,
@@ -135,4 +146,10 @@ const slideshowSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+slideshowSchema.index({
+  creatorId: 1,
+  updatedAt: -1,
+});
+
 module.exports = mongoose.model("Slideshow", slideshowSchema);

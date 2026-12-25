@@ -1,67 +1,265 @@
 const db = require("../models");
+const { isDeepStrictEqual } = require("node:util");
 const { generateHTML } = require("../utils/nasheedHtml");
-const {
-  generateSlideshowHTML,
-  makeSlideshowParts,
-} = require("../utils/slideshowHtml");
+const { makeSlideshowParts } = require("../utils/slideshowHtml");
 const { resolveSlideshow } = require("../utils/slideshowResolver");
 const { renderPDF } = require("../utils/pdfRenderer");
+const { acquirePDFSlot } = require("../utils/pdfCapacity");
+const { assertPresentationWorkload } = require("../utils/pdfLimits");
+const { createPDFCancellation } = require("../utils/pdfCancellation");
+const {
+  accessError,
+  isValidId,
+  loadAccessiblePresentation,
+  loadActiveSessionPresentation,
+  assertSessionUnchanged,
+} = require("../utils/presentationAccess");
 
 const safeFilename = (name) =>
   String(name || "export")
     .replace(/[^a-zA-Z0-9._-]/g, "_")
     .slice(0, 120);
 
+const getArrangerName = async (slideshow) => {
+  const ownerId = String(slideshow.creatorId || "");
+
+  if (!isValidId(ownerId)) {
+    return "Unknown";
+  }
+
+  const owner = await db.User.findById(ownerId)
+    .select("name")
+    .lean();
+
+  return owner?.name || "Unknown";
+};
+
+const authorizeExport = async ({
+  type,
+  id,
+  userId,
+  sessionId,
+}) => {
+  if (sessionId !== undefined) {
+    return loadActiveSessionPresentation(
+      sessionId,
+      { type, id }
+    );
+  }
+
+  return {
+    session: null,
+    presentation: await loadAccessiblePresentation(
+      type,
+      id,
+      userId
+    ),
+  };
+};
+
+const presentationSnapshot = (presentation) => {
+  if (presentation.type !== "slideshow") {
+    return presentation;
+  }
+
+  return {
+    ...presentation,
+    nasheeds: [...presentation.nasheeds].sort(
+      (a, b) =>
+        String(a._id).localeCompare(String(b._id))
+    ),
+  };
+};
+
 async function generatePDF(req, res) {
+  res.set("Cache-Control", "private, no-store");
+
+  let releasePDFSlot = null;
+  let cancellation = null;
+
   try {
-    const { type, id } = req.body || {};
+    const {
+      type,
+      id,
+      sessionId,
+    } = req.body || {};
+
     if (
       !["nasheed", "slideshow"].includes(type) ||
-      !/^[0-9a-fA-F]{24}$/.test(String(id || ""))
+      !isValidId(id)
     ) {
-      return res
-        .status(400)
-        .json({ message: "A valid resource type and MongoDB ID are required" });
+      throw accessError(
+        400,
+        "A valid resource type and MongoDB ID are required."
+      );
     }
-    let html, title, tocParts;
-    if (type === "slideshow") {
-      const slideshow = await db.Slideshow.findById(id).lean();
-      if (!slideshow)
-        return res.status(404).json({ message: "Slideshow not found" });
-      // IMPORTANT: Apply your existing slideshow read-access policy here before exporting.
-      // This must cover private slideshows; do not rely on the ID being secret.
-      const resolved = await resolveSlideshow(slideshow, db.Nasheed);
+
+    if (
+      sessionId !== undefined &&
+      typeof sessionId !== "string"
+    ) {
+      throw accessError(
+        400,
+        "Invalid live session code."
+      );
+    }
+
+    const authorization = {
+      type,
+      id,
+      userId: req.user?._id,
+      sessionId,
+    };
+
+    const {
+      session,
+      presentation,
+    } = await authorizeExport(authorization);
+
+    if (req.aborted || res.destroyed) {
+      return;
+    }
+
+    releasePDFSlot = acquirePDFSlot();
+
+    cancellation = createPDFCancellation(req, res);
+
+    const { signal } = cancellation;
+
+    signal.throwIfAborted();
+
+    assertPresentationWorkload(presentation);
+
+
+    let html;
+    let title;
+    let tocParts;
+
+    if (presentation.type === "slideshow") {
+      const {
+        slideshow,
+        nasheeds,
+      } = presentation;
+
+      const resolved = await resolveSlideshow(
+        slideshow,
+        nasheeds
+      );
+
       title = resolved.title;
-      // Prefer authenticated identity; allow the caller to supply an optional
-      // display label when auth middleware does not populate req.user.
-      const arranger =
-        req.user?.name ||
-        req.user?.displayName ||
-        (typeof req.body.arrangedBy === "string"
-          ? req.body.arrangedBy.trim().slice(0, 120)
-          : "") ||
-        "Unknown";
-      tocParts = makeSlideshowParts(resolved, arranger);
+
+      const arranger = await getArrangerName(
+        slideshow
+      );
+
+      tocParts = makeSlideshowParts(
+        resolved,
+        arranger
+      );
     } else {
-      const nasheed = await db.Nasheed.findById(id).lean();
-      if (!nasheed)
-        return res.status(404).json({ message: "Nasheed not found" });
-      // Apply your existing nasheed read-access policy here if nasheeds are restricted.
-      title = nasheed.engTitle;
-      html = generateHTML(nasheed);
+      title = presentation.nasheed.engTitle;
+
+      html = generateHTML(
+        presentation.nasheed
+      );
     }
-    const bytes = await renderPDF(html, { tocParts });
-    res.setHeader("Content-Type", "application/pdf");
+
+    if (req.aborted || res.destroyed) {
+      return;
+    }
+
+    signal.throwIfAborted();
+
+    const bytes = await renderPDF(html, {
+      tocParts,
+      signal,
+    });
+
+    signal.throwIfAborted();
+
+    if (req.aborted || res.destroyed) {
+      return;
+    }
+
+    // Revalidate authorization after rendering.
+    const latest = await authorizeExport(
+      authorization
+    );
+
+    signal.throwIfAborted();
+
+    // Ensure the rendered content still matches
+    // the currently authorized content.
+    if (
+      !isDeepStrictEqual(
+        presentationSnapshot(presentation),
+        presentationSnapshot(latest.presentation)
+      )
+    ) {
+      throw accessError(
+        409,
+        "The exported content changed. Try again."
+      );
+    }
+
+    // Check the original session identity and version.
+    if (session) {
+      await assertSessionUnchanged(session);
+    }
+
+    signal.throwIfAborted();
+
+    if (req.aborted || res.destroyed) {
+      return;
+    }
+
+    res.setHeader(
+      "Content-Type",
+      "application/pdf"
+    );
+
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${safeFilename(title)}.pdf"`,
+      `attachment; filename="${safeFilename(title)}.pdf"`
     );
+
     return res.end(Buffer.from(bytes));
+
+
   } catch (error) {
-    console.error("PDF generation failed", error);
+    if (res.destroyed || res.headersSent) {
+      return;
+    }
+
+    if (
+      (!error.status || error.status >= 500) &&
+      error.status !== 503
+    ) {
+      console.error(
+        "PDF generation failed:",
+        error
+      );
+    }
+
+    if (error.status === 503) {
+      res.setHeader("Retry-After", "5");
+    }
+
     return res.status(error.status || 500).json({
-      message: error.status ? error.message : "PDF generation failed",
+      message:
+        error.status &&
+          (
+            error.status < 500 ||
+            error.status === 503 ||
+            error.status === 504
+          )
+          ? error.message
+          : "PDF generation failed.",
     });
+  } finally {
+    cancellation?.cleanup();
+    releasePDFSlot?.();
   }
 }
+
 module.exports = { generatePDF };

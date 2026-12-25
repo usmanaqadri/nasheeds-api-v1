@@ -141,7 +141,7 @@ performanceSchema.index(
     { unique: true }
 );
 
-performanceSchema.pre("validate", function (next) {
+performanceSchema.pre("validate", function () {
     if (
         this.durationMs != null &&
         this.cues.some((cue) => cue.startMs >= this.durationMs)
@@ -161,8 +161,6 @@ performanceSchema.pre("validate", function (next) {
             "Cannot publish a performance before its audio upload is complete"
         );
     }
-
-    next();
 });
 
 const Performance = mongoose.model(
