@@ -1,4 +1,5 @@
 const { sanitizeArabic } = require("./sanitizeArabic");
+const { PDF_FONT_CSS } = require("./pdfFonts");
 const { renderFormattedText } = require("./formattedText");
 
 const esc = (value) =>
@@ -55,12 +56,10 @@ const wrap = (body) => `
     <head>
       <meta charset="utf-8">
 
-      <link
-        href="https://fonts.googleapis.com/css2?family=Cormorant:wght@300;400;500&family=Amiri:wght@400;700&family=Noto+Nastaliq+Urdu:wght@400;600&family=Noto+Serif:ital,wght@0,400;0,600;1,400&display=swap"
-        rel="stylesheet"
-      >
-
-      <style>${css}</style>
+      <style>
+        ${PDF_FONT_CSS}
+        ${css}
+      </style>
     </head>
     <body>${body}</body>
   </html>

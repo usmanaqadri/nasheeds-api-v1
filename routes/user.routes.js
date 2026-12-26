@@ -1,16 +1,23 @@
 const express = require("express");
-
 const router = express.Router();
-
+const { requestBodyPolicies: bodies } = require("../utils/requestBodyPolicies");
 const ctrls = require("../controllers");
+const { protect } = require("../utils/middleware");
+const { rateLimitPolicies: limits } = require("../utils/rateLimitPolicies");
 
-router.get("/", ctrls.user.index);
-router.post("/auth", ctrls.user.auth);
-router.get("/seed", ctrls.user.seed);
-router.post("/", ctrls.user.create);
-router.post("/echoMessage", ctrls.user.echo);
-router.get("/:id", ctrls.user.show);
-router.put("/:id", ctrls.user.update);
-router.delete("/:id", ctrls.user.destroy);
+router.post(
+    "/auth",
+    limits.auth,
+    bodies.small,
+    ctrls.user.auth,
+);
+
+router.get(
+    "/me",
+    limits.currentUser,
+    protect,
+    bodies.standard,
+    ctrls.user.me,
+);
 
 module.exports = router;

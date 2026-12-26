@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 const mongoDB = process.env.MONGODB_URI;
 
 mongoose.set("strictQuery", false);
-mongoose.connect(mongoDB, { useNewUrlParser: true, useUnifiedTopology: true });
+mongoose.connect(mongoDB);
 
 const db = mongoose.connection;
 

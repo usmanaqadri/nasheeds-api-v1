@@ -1,4 +1,3 @@
-const mongoose = require("mongoose");
 const db = require("../models");
 
 const {
@@ -12,7 +11,8 @@ const MAX_AUDIO_SIZE = 100 * 1024 * 1024; // 100 MB
 const UPLOAD_EXPIRATION_MS = 15 * 60 * 1000;
 
 const isValidId = (id) =>
-    mongoose.Types.ObjectId.isValid(id);
+    typeof id === "string" &&
+    /^[a-fA-F0-9]{24}$/.test(id);
 
 const validatePerformance = async (performance) => {
     const nasheed = await db.Nasheed.findById(
@@ -191,6 +191,12 @@ const mine = async (req, res) => {
 
 const show = async (req, res) => {
     try {
+        if (!isValidId(req.params.id)) {
+            return res.status(400).json({
+                message: "Invalid performance ID",
+            });
+        }
+
         const foundPerformance = await db.Performance.findOne({
             _id: req.params.id,
             isPublic: true,
@@ -205,8 +211,9 @@ const show = async (req, res) => {
 
         return res.status(200).json({ foundPerformance });
     } catch (error) {
-        return res.status(400).json({
-            message: error.message,
+        console.error("Performance detail lookup failed");
+        return res.status(500).json({
+            message: "Unable to retrieve performance",
         });
     }
 };

@@ -1,104 +1,264 @@
 const db = require("../models");
+const slugify = require("../utils/slugify");
 
-const index = (req, res) => {
-  const userId = req.query.userId;
-  db.Nasheed.find(
-    {
-      $or: [{ isPublic: true }, { creatorId: userId }],
-    },
-    (error, nasheeds) => {
-      if (error) return res.status(400).json({ error: error.message });
+const EDITABLE_FIELDS = [
+  "arabTitle",
+  "engTitle",
+  "type",
+  "genres",
+  "stanzas",
+  "refrains",
+  "sequence",
+  "footnotes",
+  "recordings",
+  "poet",
+  "author",
+  "description",
+  "language",
+  "performers",
+  "tags",
+  "alternateTitles",
+  "isPublic",
+];
 
-      return res.status(200).json({
-        nasheeds,
-        requestedAt: new Date().toLocaleString(),
+const WORK_TYPES = [
+  "nasheed",
+  "wird",
+  "ratib",
+  "hizb",
+  "dua",
+];
+
+const GENRES = [
+  "hamd",
+  "naat",
+  "salam",
+  "salawat",
+  "manqabat",
+  "munajat",
+  "dhikr",
+  "tasawwuf",
+  "zuhdiyyat",
+  "mawlid",
+  "marsiya",
+];
+
+const AWRAD_TYPES = [
+  "wird",
+  "ratib",
+  "hizb",
+];
+
+const getVisibilityFilter = (req) => {
+  if (!req.user) {
+    return { isPublic: true };
+  }
+
+  return {
+    $or: [
+      { isPublic: true },
+      { creatorId: String(req.user._id) },
+    ],
+  };
+};
+
+const getModerationFilter = (
+  req,
+  { ownerOnly = false } = {}
+) => {
+  const ownerFilter = {
+    creatorId: String(req.user._id),
+  };
+
+  if (ownerOnly || req.user.admin !== true) {
+    return ownerFilter;
+  }
+
+  return {
+    $or: [
+      ownerFilter,
+      { isPublic: true },
+    ],
+  };
+};
+
+const index = async (req, res) => {
+  const { type, genre } = req.query;
+  const filter = getVisibilityFilter(req);
+
+  // Filter by work type
+  if (type !== undefined) {
+    if (type === "awrad") {
+      filter.type = { $in: AWRAD_TYPES };
+    } else if (WORK_TYPES.includes(type)) {
+      filter.type = type;
+    } else {
+      return res.status(400).json({
+        error: "Invalid work type",
       });
-    },
-  );
+    }
+  }
+
+  // Filter by genre
+  if (genre !== undefined) {
+    if (!GENRES.includes(genre)) {
+      return res.status(400).json({
+        error: "Invalid genre",
+      });
+    }
+
+    filter.genres = genre;
+  }
+
+  try {
+    const nasheeds = await db.Nasheed.find(filter);
+
+    return res.status(200).json({
+      nasheeds,
+      requestedAt: new Date().toLocaleString(),
+    });
+  } catch (error) {
+    return res.status(400).json({
+      error: error.message,
+    });
+  }
 };
 
-const seed = (req, res) => {
-  db.Nasheed.create(
-    {
-      arabTitle: "طَالَمَا أشْكُو غَرَامِي",
-      engTitle: "Ṭālamā Ashkū Gharāmī",
-      creatorId: "686c5a482f8080cb76a15eef",
-      isPublic: true,
+const create = async (req, res) => {
+  const nasheedToCreate = {
+    ...req.body,
+    creatorId: String(req.user._id),
+  };
 
-      stanzas: [
+  // Do not allow client-supplied document metadata.
+  delete nasheedToCreate._id;
+  delete nasheedToCreate.__v;
+  delete nasheedToCreate.createdAt;
+  delete nasheedToCreate.updatedAt;
+  delete nasheedToCreate.slug;
+
+  try {
+    if (
+      typeof nasheedToCreate.engTitle !== "string" ||
+      !nasheedToCreate.engTitle.trim()
+    ) {
+      return res.status(400).json({
+        message: "English title is required.",
+      });
+    }
+
+    const baseSlug = slugify(nasheedToCreate.engTitle);
+
+    if (!baseSlug) {
+      return res.status(400).json({
+        message: "Could not generate a slug from the English title.",
+      });
+    }
+
+    // Generate a unique slug, including collision handling
+    // for simultaneous creation requests.
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const slug =
+        attempt === 0
+          ? baseSlug
+          : `${baseSlug}-${attempt + 1}`;
+
+      if (await db.Nasheed.exists({ slug })) {
+        continue;
+      }
+
+      try {
+        const createdNasheed = await db.Nasheed.create({
+          ...nasheedToCreate,
+          slug,
+        });
+
+        return res.status(200).json(createdNasheed);
+      } catch (err) {
+        if (
+          err.code === 11000 &&
+          (err.keyPattern?.slug || err.keyValue?.slug)
+        ) {
+          continue;
+        }
+
+        throw err;
+      }
+    }
+
+    return res.status(409).json({
+      message: "Unable to allocate a unique nasheed slug.",
+    });
+  } catch (err) {
+    return res.status(400).json({
+      message: err.message,
+      code: err.code,
+    });
+  }
+};
+
+const update = async (req, res) => {
+  const updates = {};
+
+  for (const field of EDITABLE_FIELDS) {
+    if (
+      Object.prototype.hasOwnProperty.call(
+        req.body,
+        field
+      )
+    ) {
+      updates[field] = req.body[field];
+    }
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({
+      message: "No editable fields provided",
+    });
+  }
+
+  try {
+    const updatedNasheed =
+      await db.Nasheed.findOneAndUpdate(
         {
-          _id: stanza1Id,
-          lines: [
-            {
-              _id: line1Id,
-              arab: "طَالَمَا أشْكُو غَرَامِي يَا نُورَ الْوُجُوْد",
-              rom: "Ṭālamā ashkū gharāmī yā nūra l-wujūd",
-              eng: "How often I complain about my love for you, light of existence.",
-            },
-            {
-              _id: line2Id,
-              arab: "وَأُنَادِي يَا تِهَامِي يَا مَعْدِنَ الْجُوْد",
-              rom: "Wa-unādī yā tihāmī yā maʿdina l-jūd",
-              eng: "I call out to you, man from Tihāma, treasure of generosity.",
-            },
-          ],
+          _id: req.params.id,
+          ...getModerationFilter(req, {
+            ownerOnly: Object.prototype.hasOwnProperty.call(
+              updates,
+              "isPublic"
+            ),
+          }),
         },
-      ],
-
-      refrains: [
         {
-          _id: refrainId,
-          name: "Main Chorus",
-          stanzaId: stanza1Id,
-          lineIds: [], // Empty means the entire stanza
+          $set: updates,
         },
-      ],
-
-      sequence: [
-        { type: "stanza", stanzaId: stanza1Id },
-        { type: "refrain", refrainId: refrainId },
-      ],
-
-      footnotes: [
         {
-          lineId: line2Id,
-          range: [28, 34],
-          content: "Tihāma refers to the coastal region of western Arabia.",
-        },
-      ],
-    },
-    (err, data) => {
-      console.log("this is the err", err);
-      console.log("this is the data", data);
-    },
-  );
+          returnDocument: "after",
+          runValidators: true,
+        }
+      );
+
+    if (!updatedNasheed) {
+      return res.status(404).json({
+        message: "Nasheed not found or not accessible",
+      });
+    }
+
+    return res.status(200).json(updatedNasheed);
+  } catch (err) {
+    return res.status(400).json({
+      message: err.message,
+      code: err.code,
+    });
+  }
 };
 
-const create = (req, res) => {
-  const nasheedToCreate = req.body;
-  db.Nasheed.create(nasheedToCreate, (err, createdNasheed) => {
-    if (err)
-      return res.status(404).json({ message: err.message, code: err.code });
-    return res.status(200).json(createdNasheed);
-  });
-};
-
-const update = (req, res) => {
-  db.Nasheed.findByIdAndUpdate(
-    req.params.id,
-    { $set: req.body },
-    { new: true },
-    (err, updatedNasheed) => {
-      if (err)
-        return res.status(400).json({ message: err.message, code: err.code });
-      return res.status(200).json(updatedNasheed);
-    },
-  );
-};
-
-const show = (req, res) => {
-  db.Nasheed.findOne({ slug: req.params.slug }, (error, foundNasheed) => {
-    if (error) return res.status(400).json({ error });
+const show = async (req, res) => {
+  try {
+    const foundNasheed = await db.Nasheed.findOne({
+      slug: req.params.slug,
+      ...getVisibilityFilter(req),
+    });
 
     if (!foundNasheed) {
       return res.status(404).json({
@@ -106,31 +266,63 @@ const show = (req, res) => {
       });
     }
 
-    return res.status(200).json({ foundNasheed });
-  });
-};
-
-const showById = (req, res) => {
-  db.Nasheed.findById(req.params.id, (error, foundNasheed) => {
-    if (error) return res.status(400).json({ error });
-    return res.status(200).json({ foundNasheed });
-  });
-};
-
-const destroy = (req, res) => {
-  db.Nasheed.findByIdAndDelete(req.params.id, (err, deletedNasheed) => {
-    if (!deletedNasheed)
-      return res.status(400).json({ error: "nasheed not found" });
-    if (err) return res.status(400).json({ err });
     return res.status(200).json({
-      message: `Nasheed ${deletedNasheed.engTitle} was successfully deleted`,
+      foundNasheed,
     });
-  });
+  } catch (error) {
+    return res.status(400).json({
+      error: error.message,
+    });
+  }
 };
 
-const echo = (req, res) => {
-  const { message } = req.body;
-  return res.status(200).json(message);
+const showById = async (req, res) => {
+  try {
+    const foundNasheed = await db.Nasheed.findOne({
+      _id: req.params.id,
+      ...getVisibilityFilter(req),
+    });
+
+    if (!foundNasheed) {
+      return res.status(404).json({
+        error: "Nasheed not found",
+      });
+    }
+
+    return res.status(200).json({
+      foundNasheed,
+    });
+  } catch (error) {
+    return res.status(400).json({
+      error: error.message,
+    });
+  }
 };
 
-module.exports = { index, seed, create, echo, show, showById, update, destroy };
+const destroy = async (req, res) => {
+  try {
+    const deletedNasheed =
+      await db.Nasheed.findOneAndDelete({
+        _id: req.params.id,
+        ...getModerationFilter(req),
+      });
+
+    if (!deletedNasheed) {
+      return res.status(404).json({
+        error: "Nasheed not found or not accessible",
+      });
+    }
+
+    return res.status(200).json({
+      message:
+        `Nasheed ${deletedNasheed.engTitle} ` +
+        "was successfully deleted",
+    });
+  } catch (err) {
+    return res.status(400).json({
+      error: err.message,
+    });
+  }
+};
+
+module.exports = { index, create, show, showById, update, destroy };

@@ -32,5 +32,8 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
             cd /home/ubuntu/nasheed-app/nasheeds-api-v1
-            npm i
-            pm2 restart nasheeds-api
+            echo "Node: $(node --version)"
+            echo "npm: $(npm --version)"
+            npm ci
+            pm2 restart nasheeds-api --update-env
+            pm2 status
